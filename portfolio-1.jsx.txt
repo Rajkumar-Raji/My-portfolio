@@ -1,0 +1,917 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+const COLORS = {
+  bg: "#050d1a",
+  bgCard: "rgba(10,24,48,0.7)",
+  primary: "#00d4ff",
+  primaryDim: "rgba(0,212,255,0.15)",
+  amber: "#f59e0b",
+  text: "#e2e8f0",
+  textMuted: "#64748b",
+  border: "rgba(0,212,255,0.15)",
+};
+
+function useInView(threshold = 0.15) {
+  const ref = useRef(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const obs = new IntersectionObserver(
+      ([e]) => { if (e.isIntersecting) { setInView(true); obs.disconnect(); } },
+      { threshold }
+    );
+    if (ref.current) obs.observe(ref.current);
+    return () => obs.disconnect();
+  }, [threshold]);
+  return [ref, inView];
+}
+
+function useCounter(target, inView, duration = 1800) {
+  const [val, setVal] = useState(0);
+  useEffect(() => {
+    if (!inView) return;
+    let start = null;
+    const step = (ts) => {
+      if (!start) start = ts;
+      const pct = Math.min((ts - start) / duration, 1);
+      setVal(Math.floor(pct * target));
+      if (pct < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, [inView, target, duration]);
+  return val;
+}
+
+function ParticleCanvas() {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    let W, H, particles, raf;
+    const resize = () => {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    const N = Math.min(80, Math.floor(window.innerWidth / 18));
+    particles = Array.from({ length: N }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
+      r: Math.random() * 1.5 + 0.4,
+      a: Math.random() * 0.5 + 0.15,
+    }));
+    const draw = () => {
+      ctx.clearRect(0, 0, W, H);
+      particles.forEach((p) => {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+        if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(0,212,255,${p.a})`;
+        ctx.fill();
+      });
+      for (let i = 0; i < particles.length; i++) {
+        for (let j = i + 1; j < particles.length; j++) {
+          const dx = particles[i].x - particles[j].x;
+          const dy = particles[i].y - particles[j].y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < 120) {
+            ctx.beginPath();
+            ctx.moveTo(particles[i].x, particles[i].y);
+            ctx.lineTo(particles[j].x, particles[j].y);
+            ctx.strokeStyle = `rgba(0,212,255,${0.07 * (1 - d / 120)})`;
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+          }
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, []);
+  return (
+    <canvas ref={canvasRef} style={{
+      position: "fixed", top: 0, left: 0, width: "100%", height: "100%",
+      pointerEvents: "none", zIndex: 0,
+    }} />
+  );
+}
+
+function MouseGlow() {
+  const glowRef = useRef(null);
+  useEffect(() => {
+    const move = (e) => {
+      if (glowRef.current) {
+        glowRef.current.style.left = e.clientX + "px";
+        glowRef.current.style.top = e.clientY + "px";
+      }
+    };
+    window.addEventListener("mousemove", move);
+    return () => window.removeEventListener("mousemove", move);
+  }, []);
+  return (
+    <div ref={glowRef} style={{
+      position: "fixed", pointerEvents: "none", zIndex: 1,
+      width: 380, height: 380, borderRadius: "50%",
+      transform: "translate(-50%,-50%)",
+      background: "radial-gradient(circle, rgba(0,212,255,0.055) 0%, transparent 70%)",
+      transition: "left 0.08s ease, top 0.08s ease",
+    }} />
+  );
+}
+
+function SectionHeading({ eyebrow, title }) {
+  const [ref, inView] = useInView();
+  return (
+    <div ref={ref} style={{ textAlign: "center", marginBottom: 56 }}>
+      <p style={{
+        fontFamily: "'Space Grotesk', sans-serif",
+        fontSize: 11, letterSpacing: "0.25em", textTransform: "uppercase",
+        color: COLORS.primary, marginBottom: 10,
+        opacity: inView ? 1 : 0, transform: inView ? "none" : "translateY(12px)",
+        transition: "opacity 0.5s ease, transform 0.5s ease",
+      }}>{eyebrow}</p>
+      <h2 style={{
+        fontFamily: "'Space Grotesk', sans-serif",
+        fontSize: "clamp(28px, 4vw, 42px)", fontWeight: 700,
+        color: "#fff", margin: 0,
+        opacity: inView ? 1 : 0, transform: inView ? "none" : "translateY(16px)",
+        transition: "opacity 0.6s ease 0.1s, transform 0.6s ease 0.1s",
+      }}>{title}</h2>
+      <div style={{
+        margin: "16px auto 0", height: 2, position: "relative", overflow: "hidden",
+        width: inView ? 120 : 0, transition: "width 0.9s cubic-bezier(.4,0,.2,1) 0.3s",
+        background: `linear-gradient(90deg, transparent, ${COLORS.primary}, transparent)`,
+      }} />
+    </div>
+  );
+}
+
+function SkillBar({ name, level, delay = 0 }) {
+  const [ref, inView] = useInView();
+  return (
+    <div ref={ref} style={{ marginBottom: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+        <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 13, color: COLORS.text }}>{name}</span>
+        <span style={{ fontSize: 12, color: COLORS.primary }}>{level}%</span>
+      </div>
+      <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.06)", overflow: "hidden" }}>
+        <div style={{
+          height: "100%", borderRadius: 2,
+          width: inView ? `${level}%` : "0%",
+          background: `linear-gradient(90deg, ${COLORS.primary}, #0ea5e9)`,
+          transition: `width 1.2s cubic-bezier(.4,0,.2,1) ${delay}s`,
+          boxShadow: `0 0 8px ${COLORS.primary}44`,
+        }} />
+      </div>
+    </div>
+  );
+}
+
+function GlassCard({ children, style = {}, hover = true }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <div
+      onMouseEnter={() => hover && setHovered(true)}
+      onMouseLeave={() => hover && setHovered(false)}
+      style={{
+        background: "rgba(10,24,48,0.65)",
+        border: `1px solid ${hovered ? "rgba(0,212,255,0.35)" : COLORS.border}`,
+        borderRadius: 16, backdropFilter: "blur(16px)",
+        transition: "border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease",
+        boxShadow: hovered
+          ? `0 0 30px rgba(0,212,255,0.1), 0 8px 40px rgba(0,0,0,0.4)`
+          : "0 4px 24px rgba(0,0,0,0.3)",
+        transform: hovered ? "translateY(-4px)" : "none",
+        ...style,
+      }}
+    >{children}</div>
+  );
+}
+
+function Tag({ label, amber = false }) {
+  return (
+    <span style={{
+      display: "inline-block", padding: "3px 10px", borderRadius: 20,
+      fontSize: 11, fontWeight: 600, letterSpacing: "0.05em",
+      background: amber ? "rgba(245,158,11,0.12)" : COLORS.primaryDim,
+      color: amber ? COLORS.amber : COLORS.primary,
+      border: `1px solid ${amber ? "rgba(245,158,11,0.3)" : COLORS.border}`,
+      marginRight: 6, marginBottom: 6,
+    }}>{label}</span>
+  );
+}
+
+function Stat({ value, suffix = "", label, inView }) {
+  const count = useCounter(value, inView);
+  return (
+    <div style={{ textAlign: "center" }}>
+      <div style={{
+        fontFamily: "'Space Grotesk', sans-serif",
+        fontSize: "clamp(36px, 5vw, 52px)", fontWeight: 800,
+        background: `linear-gradient(135deg, #fff, ${COLORS.primary})`,
+        WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+        lineHeight: 1,
+      }}>{count}{suffix}</div>
+      <div style={{ fontSize: 13, color: COLORS.textMuted, marginTop: 6 }}>{label}</div>
+    </div>
+  );
+}
+
+function Nav({ active, onNav }) {
+  const [scrolled, setScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const h = () => setScrolled(window.scrollY > 60);
+    window.addEventListener("scroll", h);
+    return () => window.removeEventListener("scroll", h);
+  }, []);
+  const links = ["About", "Skills", "Experience", "Projects", "Education", "Contact"];
+  return (
+    <nav style={{
+      position: "fixed", top: 0, left: 0, right: 0, zIndex: 100,
+      padding: "0 32px", height: 64, display: "flex", alignItems: "center",
+      justifyContent: "space-between",
+      background: scrolled ? "rgba(5,13,26,0.92)" : "transparent",
+      backdropFilter: scrolled ? "blur(20px)" : "none",
+      borderBottom: scrolled ? `1px solid ${COLORS.border}` : "none",
+      transition: "background 0.4s, border-color 0.4s",
+    }}>
+      <div style={{
+        fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 18,
+        color: "#fff", cursor: "pointer", letterSpacing: "-0.02em",
+      }} onClick={() => onNav("hero")}>
+        <span style={{ color: COLORS.primary }}>R</span>ajkumar
+      </div>
+      <div style={{ display: "flex", gap: 32, alignItems: "center" }} id="desktop-nav">
+        {links.map((l) => (
+          <button key={l} onClick={() => onNav(l.toLowerCase())} style={{
+            background: "none", border: "none", cursor: "pointer", padding: "4px 0",
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 13, letterSpacing: "0.04em",
+            color: active === l.toLowerCase() ? COLORS.primary : COLORS.textMuted,
+            borderBottom: active === l.toLowerCase() ? `1px solid ${COLORS.primary}` : "1px solid transparent",
+            transition: "color 0.2s, border-color 0.2s",
+          }}>{l}</button>
+        ))}
+        <button onClick={() => onNav("contact")} style={{
+          background: COLORS.primaryDim, border: `1px solid ${COLORS.primary}`,
+          borderRadius: 8, padding: "7px 18px", cursor: "pointer",
+          fontFamily: "'Space Grotesk', sans-serif", fontSize: 12, color: COLORS.primary,
+          fontWeight: 600, letterSpacing: "0.06em",
+        }}>Hire Me</button>
+      </div>
+      <button onClick={() => setMenuOpen(!menuOpen)} id="mob-menu-btn" style={{
+        display: "none", background: "none", border: "none", cursor: "pointer",
+        color: "#fff", fontSize: 22,
+      }}>{menuOpen ? "✕" : "☰"}</button>
+      {menuOpen && (
+        <div style={{
+          position: "fixed", top: 64, left: 0, right: 0, bottom: 0,
+          background: "rgba(5,13,26,0.97)", backdropFilter: "blur(20px)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          justifyContent: "center", gap: 32, zIndex: 99,
+        }}>
+          {links.map((l) => (
+            <button key={l} onClick={() => { onNav(l.toLowerCase()); setMenuOpen(false); }} style={{
+              background: "none", border: "none", cursor: "pointer",
+              fontFamily: "'Space Grotesk', sans-serif", fontSize: 24, fontWeight: 600,
+              color: active === l.toLowerCase() ? COLORS.primary : "#fff",
+            }}>{l}</button>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+function Hero({ onNav }) {
+  const [visible, setVisible] = useState(false);
+  const words = ["QA Automation Engineer", "Selenium Specialist", "Playwright Expert", "Quality Champion"];
+  const [wordIdx, setWordIdx] = useState(0);
+  const [charIdx, setCharIdx] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => { setTimeout(() => setVisible(true), 200); }, []);
+  useEffect(() => {
+    const word = words[wordIdx];
+    const speed = deleting ? 45 : 80;
+    const t = setTimeout(() => {
+      if (!deleting && charIdx < word.length) setCharIdx((c) => c + 1);
+      else if (deleting && charIdx > 0) setCharIdx((c) => c - 1);
+      else if (!deleting) { setTimeout(() => setDeleting(true), 1600); }
+      else { setDeleting(false); setWordIdx((i) => (i + 1) % words.length); }
+    }, speed);
+    return () => clearTimeout(t);
+  }, [charIdx, deleting, wordIdx]);
+
+  const anim = (delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? "none" : "translateY(28px)",
+    transition: `opacity 0.8s ease ${delay}s, transform 0.8s ease ${delay}s`,
+  });
+
+  return (
+    <section id="hero" style={{
+      minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "100px 24px 60px", position: "relative", zIndex: 2,
+    }}>
+      <div style={{ maxWidth: 800, textAlign: "center" }}>
+        <div style={{ ...anim(0.1), display: "flex", justifyContent: "center", marginBottom: 32 }}>
+          <div style={{
+            width: 110, height: 110, borderRadius: "50%",
+            background: `linear-gradient(135deg, ${COLORS.primary}33, #0ea5e944)`,
+            border: `2px solid ${COLORS.primary}55`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 36, boxShadow: `0 0 40px ${COLORS.primary}22`,
+            fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, color: COLORS.primary,
+          }}>RR</div>
+        </div>
+        <div style={anim(0.2)}>
+          <span style={{
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 12,
+            letterSpacing: "0.3em", textTransform: "uppercase",
+            color: COLORS.primary, display: "block", marginBottom: 12,
+          }}>Available for opportunities</span>
+        </div>
+        <h1 style={{
+          ...anim(0.3),
+          fontFamily: "'Space Grotesk', sans-serif",
+          fontSize: "clamp(36px, 7vw, 72px)", fontWeight: 800,
+          lineHeight: 1.05, letterSpacing: "-0.03em",
+          margin: "0 0 16px", color: "#fff",
+        }}>
+          Rajkumar{" "}<span style={{
+            background: `linear-gradient(135deg, ${COLORS.primary}, #0ea5e9)`,
+            WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+          }}>Raji</span>
+        </h1>
+        <div style={{ ...anim(0.4), marginBottom: 20, minHeight: 40 }}>
+          <span style={{
+            fontFamily: "'Space Grotesk', sans-serif",
+            fontSize: "clamp(18px, 3vw, 26px)", fontWeight: 500,
+            color: COLORS.textMuted,
+          }}>
+            {words[wordIdx].slice(0, charIdx)}
+            <span style={{ color: COLORS.primary, animation: "blink 0.8s step-end infinite" }}>|</span>
+          </span>
+        </div>
+        <p style={{
+          ...anim(0.5),
+          fontSize: 16, color: COLORS.textMuted, lineHeight: 1.7,
+          maxWidth: 560, margin: "0 auto 40px",
+        }}>
+          4+ years crafting bulletproof test automation frameworks across gaming, e-commerce and banking.
+          Turning flaky tests into reliable pipelines and manual chaos into scalable quality systems.
+        </p>
+        <div style={{ ...anim(0.6), display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
+          <button onClick={() => onNav("contact")} style={{
+            background: `linear-gradient(135deg, ${COLORS.primary}, #0ea5e9)`,
+            border: "none", borderRadius: 10, padding: "14px 32px",
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 14, fontWeight: 600,
+            color: "#050d1a", cursor: "pointer", letterSpacing: "0.04em",
+            boxShadow: `0 0 30px ${COLORS.primary}44`,
+          }}>Get In Touch</button>
+          <button onClick={() => onNav("experience")} style={{
+            background: "transparent", border: `1px solid ${COLORS.border}`,
+            borderRadius: 10, padding: "14px 32px",
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 14, fontWeight: 600,
+            color: COLORS.text, cursor: "pointer", letterSpacing: "0.04em",
+          }}>View Experience</button>
+        </div>
+        <div style={{ ...anim(0.8), marginTop: 64, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => onNav("about")}>
+          <span style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: "0.12em", textTransform: "uppercase" }}>Scroll</span>
+          <div style={{ width: 1, height: 40, background: `linear-gradient(to bottom, ${COLORS.primary}, transparent)`, animation: "scrollPulse 2s ease-in-out infinite" }} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function About() {
+  const [ref, inView] = useInView();
+  const stats = [
+    { value: 4, suffix: "+", label: "Years Experience" },
+    { value: 3, suffix: "", label: "Domains Covered" },
+    { value: 8, suffix: "+", label: "Major Clients" },
+    { value: 100, suffix: "%", label: "Passion for Quality" },
+  ];
+  return (
+    <section id="about" style={{ padding: "100px 24px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <SectionHeading eyebrow="Who I Am" title="About Me" />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48, alignItems: "start" }} id="about-grid">
+          <div ref={ref} style={{
+            opacity: inView ? 1 : 0, transform: inView ? "none" : "translateX(-30px)",
+            transition: "opacity 0.7s ease, transform 0.7s ease",
+          }}>
+            <GlassCard style={{ padding: 36 }} hover={false}>
+              <p style={{ fontSize: 15, color: COLORS.textMuted, lineHeight: 1.8, margin: "0 0 20px" }}>
+                I'm a Senior Quality Engineer with over <span style={{ color: COLORS.primary }}>4 years of hands-on experience</span> delivering
+                high-impact automation solutions across gaming, e-commerce, and banking domains.
+              </p>
+              <p style={{ fontSize: 15, color: COLORS.textMuted, lineHeight: 1.8, margin: "0 0 20px" }}>
+                At <span style={{ color: "#fff" }}>Gaming Laboratories International</span>, I architect Selenium and Playwright frameworks
+                that power game-certification pipelines for global clients including NetEnt, Evolution Gaming, and Bet365.
+              </p>
+              <p style={{ fontSize: 15, color: COLORS.textMuted, lineHeight: 1.8, margin: 0 }}>
+                My testing philosophy: <span style={{ color: COLORS.primary }}>quality is not a phase — it's a culture.</span> I bridge
+                the gap between development velocity and release confidence through intelligent automation.
+              </p>
+            </GlassCard>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+            {stats.map((s, i) => (
+              <GlassCard key={i} style={{
+                padding: 28, textAlign: "center",
+                opacity: inView ? 1 : 0, transform: inView ? "none" : "translateY(20px)",
+                transition: `opacity 0.6s ease ${0.1 * i + 0.2}s, transform 0.6s ease ${0.1 * i + 0.2}s`,
+              }}>
+                <Stat {...s} inView={inView} />
+              </GlassCard>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Skills() {
+  const categories = [
+    {
+      title: "Languages", icon: "⌨",
+      skills: [
+        { name: "Java", level: 90 }, { name: "JavaScript", level: 78 },
+        { name: "Python", level: 72 }, { name: "SQL", level: 80 },
+      ],
+    },
+    {
+      title: "Automation Frameworks", icon: "🤖",
+      skills: [
+        { name: "Selenium WebDriver", level: 92 }, { name: "Playwright", level: 82 },
+        { name: "Cucumber (BDD)", level: 85 }, { name: "TestNG", level: 88 },
+      ],
+    },
+    {
+      title: "API & Integration", icon: "🔗",
+      skills: [
+        { name: "REST API / Postman", level: 83 }, { name: "RestAssured", level: 75 },
+        { name: "Jenkins CI/CD", level: 80 }, { name: "Git / GitHub", level: 84 },
+      ],
+    },
+    {
+      title: "Testing Practices", icon: "✅",
+      skills: [
+        { name: "Page Object Model", level: 92 }, { name: "Data-Driven Testing", level: 88 },
+        { name: "Cross-Browser Testing", level: 85 }, { name: "Defect Management (JIRA)", level: 90 },
+      ],
+    },
+  ];
+  const [ref, inView] = useInView();
+  return (
+    <section id="skills" style={{ padding: "100px 24px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <SectionHeading eyebrow="Technical Arsenal" title="Skills & Expertise" />
+        <div ref={ref} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 24 }}>
+          {categories.map((cat, ci) => (
+            <GlassCard key={ci} style={{
+              padding: 28,
+              opacity: inView ? 1 : 0, transform: inView ? "none" : "translateY(24px)",
+              transition: `opacity 0.6s ease ${ci * 0.12}s, transform 0.6s ease ${ci * 0.12}s`,
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 24 }}>
+                <span style={{ fontSize: 20 }}>{cat.icon}</span>
+                <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 15, fontWeight: 600, color: "#fff", margin: 0 }}>{cat.title}</h3>
+              </div>
+              {cat.skills.map((s, si) => (
+                <SkillBar key={si} name={s.name} level={s.level} delay={ci * 0.12 + si * 0.08} />
+              ))}
+            </GlassCard>
+          ))}
+        </div>
+        <div style={{ marginTop: 48, textAlign: "center" }}>
+          {["Selenium", "Playwright", "Java", "TestNG", "Cucumber", "Postman", "RestAssured",
+            "Jenkins", "Git", "JIRA", "Python", "JavaScript", "SQL", "POM", "BDD", "CI/CD",
+            "Agile", "Scrum", "Cross-Browser", "iOS Testing", "Android Testing", "RPA"].map((t) => (
+            <Tag key={t} label={t} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Experience() {
+  const jobs = [
+    {
+      company: "Gaming Laboratories International",
+      role: "Senior Quality Engineer",
+      period: "Feb 2023 – Present",
+      domain: "iGaming & Certification",
+      color: COLORS.primary,
+      highlights: [
+        "Architected and maintained robust automation frameworks using Java, Selenium, and Cucumber — reducing regression execution time significantly.",
+        "Built Playwright automation scripts for critical E2E workflows, enabling faster release cycles across multiple environments.",
+        "Integrated CI/CD pipelines via Jenkins, enabling continuous testing and same-day defect feedback loops.",
+        "Executed comprehensive Emulation, Evaluation, Platform, and Compatibility testing for video slot and casino games.",
+        "Collaborated directly with tier-1 clients: NetEnt, Yggdrasil, Entain, Betsoft, Evolution Gaming Group, and Bet365.",
+        "Ensured regulatory compliance and cross-platform stability across iOS, Android, and Web platforms.",
+        "Championed bug lifecycle management via JIRA — logging, prioritising, and driving timely resolution.",
+      ],
+      tags: ["Java", "Selenium", "Playwright", "Cucumber", "Jenkins", "JIRA", "TestNG"],
+    },
+    {
+      company: "Datamatics",
+      role: "QA Automation Engineer",
+      period: "Mar 2021 – Dec 2021",
+      domain: "Banking & Finance (US)",
+      color: COLORS.amber,
+      highlights: [
+        "Delivered automation test coverage for SEB SouthEast Bank's student education loan portal using Core Java and Selenium.",
+        "Implemented BDD test workflows using Cucumber and TestNG frameworks, improving test maintainability.",
+        "Managed source control for automation codebase using Git, ensuring version integrity across releases.",
+        "Executed Cross-Browser, Mobile, API, Smoke, and Regression testing for QA and UAT environments.",
+        "Led daily defect stand-ups — presenting tracking reports directly to US-based clients.",
+        "Validated SQL queries for backend data accuracy and loan application integrity.",
+      ],
+      tags: ["Java", "Selenium", "Cucumber", "TestNG", "Postman", "SQL", "Git"],
+    },
+  ];
+  return (
+    <section id="experience" style={{ padding: "100px 24px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <SectionHeading eyebrow="Career Path" title="Work Experience" />
+        <div style={{ position: "relative" }}>
+          <div style={{
+            position: "absolute", left: 20, top: 0, bottom: 0, width: 1,
+            background: `linear-gradient(to bottom, ${COLORS.primary}, ${COLORS.amber}, transparent)`,
+          }} />
+          {jobs.map((job, i) => {
+            const [ref, inView] = useInView(0.1);
+            return (
+              <div key={i} ref={ref} style={{
+                paddingLeft: 56, marginBottom: i < jobs.length - 1 ? 48 : 0,
+                opacity: inView ? 1 : 0, transform: inView ? "none" : "translateX(30px)",
+                transition: `opacity 0.7s ease ${i * 0.15}s, transform 0.7s ease ${i * 0.15}s`,
+              }}>
+                <div style={{
+                  position: "absolute", left: 12, width: 18, height: 18, borderRadius: "50%",
+                  background: job.color, border: "3px solid #050d1a",
+                  boxShadow: `0 0 14px ${job.color}88`,
+                  marginTop: 20,
+                }} />
+                <GlassCard style={{ padding: 32 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                    <div>
+                      <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 19, fontWeight: 700, color: "#fff", margin: "0 0 4px" }}>{job.role}</h3>
+                      <div style={{ color: job.color, fontWeight: 600, fontSize: 14 }}>{job.company}</div>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 4 }}>{job.period}</div>
+                      <span style={{ fontSize: 11, padding: "3px 10px", borderRadius: 20, background: `${job.color}18`, color: job.color, border: `1px solid ${job.color}40` }}>{job.domain}</span>
+                    </div>
+                  </div>
+                  <ul style={{ margin: "20px 0 20px", padding: "0 0 0 18px" }}>
+                    {job.highlights.map((h, hi) => (
+                      <li key={hi} style={{ color: COLORS.textMuted, fontSize: 14, lineHeight: 1.7, marginBottom: 8, opacity: inView ? 1 : 0, transition: `opacity 0.5s ease ${hi * 0.06 + 0.3}s` }}>
+                        <span style={{ color: COLORS.text }}>{h}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div>{job.tags.map((t) => <Tag key={t} label={t} />)}</div>
+                </GlassCard>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Projects() {
+  const [active, setActive] = useState("All");
+  const filters = ["All", "E-Commerce", "Banking", "iGaming"];
+  const projects = [
+    {
+      title: "ETSY — E2E Automation Suite",
+      domain: "E-Commerce",
+      period: "Feb 2023 – Present",
+      featured: true,
+      description: "Comprehensive end-to-end automation suite for Etsy's marketplace. Covers Login, Product Catalog, Cart, Checkout, and payment workflows with reusable, maintainable automation libraries.",
+      highlights: [
+        "Full E2E coverage for 5+ critical business modules",
+        "Playwright scripts for checkout and payment workflows",
+        "Integrated with CI/CD for sprint-by-sprint quality gates",
+        "Cross-browser & cross-platform compatibility matrix",
+      ],
+      tags: ["Selenium", "Playwright", "Java", "Cucumber", "Jenkins", "JIRA"],
+    },
+    {
+      title: "SEB SouthEast Bank — Loan Portal QA",
+      domain: "Banking",
+      period: "Mar 2021 – Dec 2021",
+      featured: false,
+      description: "End-to-end QA automation for a US-based student loan origination portal covering applicant workflows, underwriter approval flows, and backend data validation.",
+      highlights: [
+        "BDD automation using Cucumber + TestNG",
+        "API validation via Postman for loan endpoints",
+        "SQL data integrity checks on applicant records",
+        "Daily client-facing defect stand-up reports",
+      ],
+      tags: ["Java", "Selenium", "TestNG", "Cucumber", "Postman", "SQL"],
+    },
+    {
+      title: "iGaming Certification Framework",
+      domain: "iGaming",
+      period: "Feb 2023 – Present",
+      featured: false,
+      description: "Scalable framework to certify slot and casino games for global regulatory compliance. Supports Emulation, Evaluation, Platform, and Compatibility testing across iOS, Android, and Web.",
+      highlights: [
+        "Regulatory testing for NetEnt, Evolution Gaming & more",
+        "Multi-platform: iOS, Android, Web",
+        "Automated compatibility matrix across 10+ environments",
+        "Zero-SLA-miss defect triage record",
+      ],
+      tags: ["Selenium", "Java", "Playwright", "Jenkins", "JIRA", "Cross-Platform"],
+    },
+  ];
+  const visible = active === "All" ? projects : projects.filter(p => p.domain === active);
+  const [ref, inView] = useInView();
+  return (
+    <section id="projects" style={{ padding: "100px 24px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <SectionHeading eyebrow="What I've Built" title="Projects" />
+        <div style={{ display: "flex", gap: 12, justifyContent: "center", marginBottom: 48, flexWrap: "wrap" }}>
+          {filters.map((f) => (
+            <button key={f} onClick={() => setActive(f)} style={{
+              background: active === f ? COLORS.primaryDim : "transparent",
+              border: `1px solid ${active === f ? COLORS.primary : COLORS.border}`,
+              borderRadius: 8, padding: "8px 20px", cursor: "pointer",
+              fontFamily: "'Space Grotesk', sans-serif", fontSize: 13, fontWeight: 500,
+              color: active === f ? COLORS.primary : COLORS.textMuted,
+              transition: "all 0.2s",
+            }}>{f}</button>
+          ))}
+        </div>
+        <div ref={ref} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 24 }}>
+          {visible.map((p, i) => (
+            <GlassCard key={i} style={{
+              padding: 28, position: "relative", overflow: "hidden",
+              opacity: inView ? 1 : 0, transform: inView ? "none" : "translateY(24px)",
+              transition: `opacity 0.6s ease ${i * 0.12}s, transform 0.6s ease ${i * 0.12}s`,
+            }}>
+              {p.featured && (
+                <div style={{
+                  position: "absolute", top: 16, right: 16,
+                  background: `linear-gradient(135deg, ${COLORS.amber}, #f97316)`,
+                  borderRadius: 6, padding: "3px 10px",
+                  fontSize: 10, fontWeight: 700, color: "#000", letterSpacing: "0.08em",
+                }}>FEATURED</div>
+              )}
+              <div style={{ marginBottom: 16 }}>
+                <span style={{ fontSize: 11, color: COLORS.primary, letterSpacing: "0.15em", textTransform: "uppercase", fontFamily: "'Space Grotesk', sans-serif" }}>{p.domain}</span>
+              </div>
+              <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 17, fontWeight: 700, color: "#fff", margin: "0 0 12px", lineHeight: 1.3 }}>{p.title}</h3>
+              <p style={{ fontSize: 13, color: COLORS.textMuted, lineHeight: 1.7, margin: "0 0 16px" }}>{p.description}</p>
+              <ul style={{ margin: "0 0 16px", padding: "0 0 0 16px" }}>
+                {p.highlights.map((h, hi) => (
+                  <li key={hi} style={{ fontSize: 12, color: COLORS.text, marginBottom: 5, lineHeight: 1.5 }}>{h}</li>
+                ))}
+              </ul>
+              <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 16 }}>
+                {p.tags.map((t) => <Tag key={t} label={t} />)}
+              </div>
+            </GlassCard>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Education() {
+  const degrees = [
+    {
+      degree: "Master of Business Administration",
+      field: "International Business",
+      institution: "Pondicherry University, Puducherry",
+      period: "May 2023",
+      icon: "🎓",
+      color: COLORS.amber,
+      notes: "Specialized in international trade, global strategy, and cross-cultural business operations — giving a unique business perspective to technical QA work.",
+    },
+    {
+      degree: "Bachelor of Engineering",
+      field: "Information Technology",
+      institution: "Anna University Affiliated, Puducherry",
+      period: "May 2020",
+      icon: "💻",
+      color: COLORS.primary,
+      notes: "Foundation in software engineering, data structures, databases, OOP, and systems design — the bedrock of automation engineering.",
+    },
+  ];
+  return (
+    <section id="education" style={{ padding: "100px 24px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <SectionHeading eyebrow="Academic Foundation" title="Education" />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 28 }} id="edu-grid">
+          {degrees.map((d, i) => {
+            const [ref, inView] = useInView();
+            return (
+              <div key={i} ref={ref} style={{
+                opacity: inView ? 1 : 0,
+                transform: inView ? "none" : `translateY(${i % 2 === 0 ? -20 : 20}px)`,
+                transition: `opacity 0.7s ease ${i * 0.15}s, transform 0.7s ease ${i * 0.15}s`,
+              }}>
+                <GlassCard style={{ padding: 32, height: "100%" }}>
+                  <div style={{
+                    width: 50, height: 50, borderRadius: 12, marginBottom: 20,
+                    background: `${d.color}18`, border: `1px solid ${d.color}40`,
+                    display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22,
+                  }}>{d.icon}</div>
+                  <div style={{ fontSize: 11, color: d.color, letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 8 }}>{d.period}</div>
+                  <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 16, fontWeight: 700, color: "#fff", margin: "0 0 6px" }}>{d.degree}</h3>
+                  <div style={{ color: d.color, fontSize: 14, fontWeight: 500, marginBottom: 10 }}>{d.field}</div>
+                  <div style={{ color: COLORS.textMuted, fontSize: 13, marginBottom: 14 }}>{d.institution}</div>
+                  <p style={{ fontSize: 13, color: COLORS.textMuted, lineHeight: 1.7, margin: 0 }}>{d.notes}</p>
+                </GlassCard>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Contact() {
+  const [form, setForm] = useState({ name: "", email: "", message: "" });
+  const [sent, setSent] = useState(false);
+  const [ref, inView] = useInView();
+  const handleSubmit = () => {
+    const subject = encodeURIComponent(`Portfolio Contact from ${form.name}`);
+    const body = encodeURIComponent(`Name: ${form.name}\nEmail: ${form.email}\n\n${form.message}`);
+    window.open(`mailto:rajirajkumar.19@gmail.com?subject=${subject}&body=${body}`);
+    setSent(true);
+    setTimeout(() => setSent(false), 4000);
+  };
+  const socials = [
+    { label: "Email", value: "rajirajkumar.19@gmail.com", icon: "✉", href: "mailto:rajirajkumar.19@gmail.com" },
+    { label: "Phone", value: "+91 70949 40132", icon: "☎", href: "tel:+917094940132" },
+    { label: "Location", value: "Puducherry, India", icon: "📍", href: "#" },
+    { label: "LinkedIn", value: "linkedin.com/in/rajkumar-raji", icon: "in", href: "https://linkedin.com" },
+  ];
+  return (
+    <section id="contact" style={{ padding: "100px 24px 60px", position: "relative", zIndex: 2 }}>
+      <div style={{ maxWidth: 1000, margin: "0 auto" }}>
+        <SectionHeading eyebrow="Let's Connect" title="Get In Touch" />
+        <div ref={ref} style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 40, alignItems: "start" }} id="contact-grid">
+          <div style={{ opacity: inView ? 1 : 0, transform: inView ? "none" : "translateX(-24px)", transition: "opacity 0.7s ease, transform 0.7s ease" }}>
+            <GlassCard style={{ padding: 32 }} hover={false}>
+              <p style={{ fontSize: 14, color: COLORS.textMuted, lineHeight: 1.8, marginBottom: 28 }}>
+                Open to <span style={{ color: COLORS.primary }}>Senior QA Automation Engineer</span> roles globally.
+                Have a project or want to discuss quality engineering?
+              </p>
+              {socials.map((s, i) => (
+                <a key={i} href={s.href} style={{
+                  display: "flex", alignItems: "center", gap: 14, padding: "12px 0",
+                  borderBottom: i < socials.length - 1 ? `1px solid ${COLORS.border}` : "none",
+                  textDecoration: "none",
+                }}>
+                  <div style={{
+                    width: 36, height: 36, borderRadius: 8, flexShrink: 0,
+                    background: COLORS.primaryDim, border: `1px solid ${COLORS.border}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 14, color: COLORS.primary, fontWeight: 700,
+                  }}>{s.icon}</div>
+                  <div>
+                    <div style={{ fontSize: 10, color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: "0.1em" }}>{s.label}</div>
+                    <div style={{ fontSize: 13, color: COLORS.text }}>{s.value}</div>
+                  </div>
+                </a>
+              ))}
+            </GlassCard>
+          </div>
+          <div style={{ opacity: inView ? 1 : 0, transform: inView ? "none" : "translateX(24px)", transition: "opacity 0.7s ease 0.15s, transform 0.7s ease 0.15s" }}>
+            <GlassCard style={{ padding: 32 }} hover={false}>
+              <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 16, fontWeight: 600, color: "#fff", margin: "0 0 24px" }}>Send a Message</h3>
+              {[
+                { key: "name", label: "Your Name", placeholder: "John Doe", type: "text" },
+                { key: "email", label: "Email Address", placeholder: "john@example.com", type: "email" },
+              ].map((field) => (
+                <div key={field.key} style={{ marginBottom: 18 }}>
+                  <label style={{ display: "block", fontSize: 12, color: COLORS.textMuted, marginBottom: 6 }}>{field.label}</label>
+                  <input
+                    type={field.type} placeholder={field.placeholder}
+                    value={form[field.key]}
+                    onChange={e => setForm({ ...form, [field.key]: e.target.value })}
+                    style={{
+                      width: "100%", padding: "11px 14px", borderRadius: 10,
+                      background: "rgba(255,255,255,0.04)", border: `1px solid ${COLORS.border}`,
+                      color: COLORS.text, fontSize: 14, outline: "none",
+                      fontFamily: "'Inter', sans-serif", boxSizing: "border-box",
+                    }}
+                  />
+                </div>
+              ))}
+              <div style={{ marginBottom: 24 }}>
+                <label style={{ display: "block", fontSize: 12, color: COLORS.textMuted, marginBottom: 6 }}>Message</label>
+                <textarea
+                  rows={5} placeholder="Tell me about your project or opportunity..."
+                  value={form.message}
+                  onChange={e => setForm({ ...form, message: e.target.value })}
+                  style={{
+                    width: "100%", padding: "11px 14px", borderRadius: 10,
+                    background: "rgba(255,255,255,0.04)", border: `1px solid ${COLORS.border}`,
+                    color: COLORS.text, fontSize: 14, outline: "none", resize: "vertical",
+                    fontFamily: "'Inter', sans-serif", boxSizing: "border-box",
+                  }}
+                />
+              </div>
+              <button onClick={handleSubmit} style={{
+                width: "100%", padding: "13px", borderRadius: 10,
+                background: sent ? "linear-gradient(135deg, #10b981, #059669)" : `linear-gradient(135deg, ${COLORS.primary}, #0ea5e9)`,
+                border: "none", cursor: "pointer",
+                fontFamily: "'Space Grotesk', sans-serif", fontSize: 14, fontWeight: 700,
+                color: "#050d1a", letterSpacing: "0.04em", transition: "background 0.3s",
+              }}>{sent ? "✓ Opening Mail Client..." : "Send Message"}</button>
+            </GlassCard>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer style={{
+      padding: "32px 24px", textAlign: "center", position: "relative", zIndex: 2,
+      borderTop: `1px solid ${COLORS.border}`,
+    }}>
+      <p style={{ fontSize: 13, color: COLORS.textMuted, margin: 0 }}>
+        © 2025 <span style={{ color: COLORS.primary }}>Rajkumar Raji</span> · Senior Quality Engineer · Puducherry, India
+      </p>
+    </footer>
+  );
+}
+
+export default function App() {
+  const [activeSection, setActiveSection] = useState("hero");
+  const scrollTo = useCallback((id) => {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth" });
+    setActiveSection(id);
+  }, []);
+  useEffect(() => {
+    const sections = ["hero", "about", "skills", "experience", "projects", "education", "contact"];
+    const obs = new IntersectionObserver(
+      (entries) => entries.forEach(e => { if (e.isIntersecting) setActiveSection(e.target.id); }),
+      { threshold: 0.3 }
+    );
+    sections.forEach(id => { const el = document.getElementById(id); if (el) obs.observe(el); });
+    return () => obs.disconnect();
+  }, []);
+
+  return (
+    <>
+      <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
+      <style>{`
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #050d1a; color: #e2e8f0; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: #050d1a; }
+        ::-webkit-scrollbar-thumb { background: rgba(0,212,255,0.3); border-radius: 3px; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+        @keyframes scrollPulse { 0%,100%{opacity:0.3} 50%{opacity:1} }
+        @media (max-width: 768px) {
+          #desktop-nav { display: none !important; }
+          #mob-menu-btn { display: block !important; }
+          #about-grid { grid-template-columns: 1fr !important; }
+          #edu-grid { grid-template-columns: 1fr !important; }
+          #contact-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+        }
+      `}</style>
+      <div style={{ minHeight: "100vh", background: COLORS.bg, position: "relative" }}>
+        <ParticleCanvas />
+        <MouseGlow />
+        <div style={{ position: "fixed", top: "20%", left: "10%", width: 500, height: 500, borderRadius: "50%", pointerEvents: "none", zIndex: 0, background: "radial-gradient(circle, rgba(0,212,255,0.04) 0%, transparent 60%)" }} />
+        <div style={{ position: "fixed", bottom: "20%", right: "5%", width: 400, height: 400, borderRadius: "50%", pointerEvents: "none", zIndex: 0, background: "radial-gradient(circle, rgba(245,158,11,0.04) 0%, transparent 60%)" }} />
+        <Nav active={activeSection} onNav={scrollTo} />
+        <Hero onNav={scrollTo} />
+        <About />
+        <Skills />
+        <Experience />
+        <Projects />
+        <Education />
+        <Contact />
+        <Footer />
+      </div>
+    </>
+  );
+}
